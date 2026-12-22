@@ -4,7 +4,7 @@ Sample project for the **Deployment Lab: Flask + PostgreSQL** slides
 (NTUT Web App Design, 2026). It is the hotel booking page from Web Adv. 2:
 Flask reads the `"BookOrder"` table with psycopg2. The database address comes
 from the `DATABASE_URL` environment variable, so the same code runs on your
-computer, on Render with a Render Postgres database, and on your own Ubuntu server.
+computer and on Render with a Render Postgres database.
 
 ```
 myflaskapp/
@@ -172,26 +172,40 @@ Language **Docker** and Instance Type **Free**, and add the same two environment
 variables. Render builds the image from the `Dockerfile` and runs its `CMD`,
 which listens on Render's `PORT`.
 
-## Part 2: PostgreSQL on your own Ubuntu server
+## Use your own domain
 
-Install PostgreSQL next to Nginx and Gunicorn, then load the backup from Step 4:
+1. In the web service's **Settings → Custom Domains**, click **+ Add Custom Domain**,
+   enter the domain (for example `ntut2025.gigoo.co`) and click **Save**.
+   Adding `www.example.com` also adds `example.com` as a redirect, and the other way round.
+2. At your DNS provider, add the record and delete any `AAAA` records for the domain:
 
-```bash
-sudo apt install postgresql
-sudo -u postgres createuser --pwprompt hotel
-sudo -u postgres createdb -O hotel hotel
-psql -d "postgresql://hotel:<password>@localhost/hotel" -f hotel.sql
-```
+   | Record | Name | Points to |
+   |---|---|---|
+   | CNAME | a subdomain such as `ntut2025` or `www` | `<name>.onrender.com` |
+   | ALIAS / ANAME | `@` (root domain) | `<name>.onrender.com` |
+   | A (if there is no ALIAS) | `@` (root domain) | `216.24.57.1` |
 
-Create `.env` next to `app.py` on the server with
-`DATABASE_URL=postgresql://hotel:<password>@localhost/hotel`, then run
-`chmod 600 .env`. Gunicorn under systemd reads it through `load_dotenv()`.
+3. Check with `nslookup ntut2025.gigoo.co`, then click **Verify** on Render.
+   Render issues and renews the HTTPS certificate and redirects HTTP to HTTPS.
 
-- PostgreSQL listens on `localhost` only. Keep it that way and keep port 5432 closed in the firewall.
-- To manage it from pgAdmin on your computer, use the **SSH Tunnel** tab instead of opening the port.
-- Back up regularly with `pg_dump -d hotel -f backup.sql`.
-- If the server's PostgreSQL is older than the pgAdmin that made the backup, a few
-  `SET` lines such as `transaction_timeout` print errors; the data still loads.
+Free web services can use custom domains: the Hobby workspace includes 2, then
+$0.25 each a month. The `onrender.com` URL keeps working. On Cloudflare, keep
+the record **DNS only** (gray cloud) until Render has verified it, and set
+SSL/TLS to **Full**.
+
+## Render paid plans
+
+| | Free | Cheapest paid |
+|---|---|---|
+| Web service | $0; 512 MB, 0.1 CPU; sleeps after 15 min idle | $7/month; 512 MB; stays on |
+| Render Postgres | $0; 1 GB; expires after 30 days; no backups | $6/month + storage $0.30/GB; never expires; point-in-time recovery |
+| Workspace | Hobby $0: 2 custom domains, 5 GB bandwidth a month | Pro $25/month: 15 domains, 25 GB bandwidth, team members |
+
+A small app that stays online costs about $13 a month plus storage on the free
+Hobby workspace. Compute is billed by the second. To upgrade, change the
+instance type in the service's or the database's settings; the code,
+`DATABASE_URL` and the URL stay the same. Prices are from
+[render.com/pricing](https://render.com/pricing), checked in December 2026.
 
 ## Other free PostgreSQL choices
 
