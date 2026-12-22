@@ -123,6 +123,21 @@ No `hotel` database on your computer? Download
 harmless error for every `OWNER TO postgres` line.
 Use the same steps for your final project's database.
 
+## Quick start: deploy this repo as it is
+
+You can deploy this sample before you have code of your own on GitHub:
+
+1. In the Render dashboard, click **New → Web Service** and choose the
+   **Public Git Repository** tab.
+2. Paste `https://github.com/mfshiu/myflaskapp` and click **Connect**.
+3. Use the same settings as Lab A below, and under **Environment** add
+   `DATABASE_URL` (your Render database's Internal Database URL) and `SECRET_KEY`.
+4. Click **Deploy** and open `https://<name>.onrender.com`.
+
+Render does not auto-deploy a public repository you don't own. Use
+**Manual Deploy → Deploy latest commit** to pick up changes. To change the
+code, fork this repository and follow Lab A.
+
 ## Lab A: Deploy on Render
 
 1. Push this project to your own GitHub repository.
