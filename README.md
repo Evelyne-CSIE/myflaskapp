@@ -1,38 +1,92 @@
 # myflaskapp
 
-Sample project for the **Deployment Lab: Free Hosting** slides
-(NTUT Web App Design, 2026). It is the smallest Flask app that deploys
-cleanly to Render, Docker or PythonAnywhere, so you can check each step
-before deploying your own project.
-
-| Branch | What it adds |
-|---|---|
-| `main` | The app from "Step 1: Make the App Deployable" |
-| `database` | A guestbook page that stores data in SQLite locally and in Neon Postgres when `DATABASE_URL` is set |
+Sample project for the **Deployment Lab: Flask + PostgreSQL** slides
+(NTUT Web App Design, 2026). It is the hotel booking page from Web Adv. 2:
+Flask reads the `"BookOrder"` table with psycopg2. The database address comes
+from the `DATABASE_URL` environment variable, so the same code runs on your
+computer, on Render with a Neon database, and on your own Ubuntu server.
 
 ```
 myflaskapp/
 ├── app.py
 ├── requirements.txt
-├── templates/
-├── static/
+├── templates/index.html
+├── static/styles.css
+├── .env.example      # copy to .env; never commit .env
 ├── .gitignore
 ├── Dockerfile        # Lab B
 └── .dockerignore
 ```
 
-## Run it on your computer
+## Step 1: Run it on your computer
+
+You need the `hotel` database from Web Adv. 2 (`auravilla.sql` restored in pgAdmin).
 
 ```bash
-python -m venv .venv
+python -m venv .venv               # or: conda create -n myflaskapp python=3.13
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env
+```
 
+Put your PostgreSQL password into `DATABASE_URL` in `.env`, then start the app:
+
+```bash
+flask --app app run                # → http://localhost:5000
 gunicorn app:app                   # macOS / Linux / WSL → http://localhost:8000
-flask --app app run                # Windows             → http://localhost:5000
 ```
 
 Gunicorn does not run on Windows. That is fine: Render runs it on Linux for you.
+If your password contains `@`, `:` or `/`, percent-encode it in the URL (`@` → `%40`).
+
+## Step 2: Create the database on Neon
+
+1. Sign up at [neon.com](https://neon.com) with GitHub or Google. The Free plan needs no credit card.
+2. Create a project. Region: **AWS Asia Pacific (Singapore)**. Keep the default Postgres version.
+3. Click **Connect**, turn off **Connection pooling**, and copy the connection string:
+
+   ```
+   postgresql://neondb_owner:<password>@ep-xxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+   ```
+
+4. In pgAdmin, **Register → Server** and fill in the parts of that string:
+
+   | Field | Value |
+   |---|---|
+   | Host name | `ep-xxx.ap-southeast-1.aws.neon.tech` |
+   | Port | 5432 |
+   | Maintenance database | `neondb` |
+   | Username | `neondb_owner` |
+   | Password | the password from the string |
+   | SSL mode (Parameters tab) | require |
+
+The connection string contains the password. Keep it in `.env` and in Render's
+Environment, never in Git.
+
+## Step 3: Move the hotel data to Neon
+
+In pgAdmin:
+
+1. Right-click your local `hotel` database → **Backup…** Format **Plain**, file name `hotel.sql`.
+   On the **Data Options** tab, under **Do not save**, turn on **Owner** and **Privileges**.
+2. Right-click `neondb` under the Neon server → **Restore…** Format **Plain**, choose `hotel.sql`.
+3. Open the Query Tool on `neondb` and run `SELECT * FROM "BookOrder";`
+
+Or from a terminal:
+
+```bash
+pg_dump --no-owner --no-privileges -d hotel -f hotel.sql
+psql -d "<Neon connection string>" -f hotel.sql
+```
+
+On Neon your tables belong to `neondb_owner`; the `postgres` role from your
+computer does not exist there. Restoring `auravilla.sql` directly also loads the
+data, but prints one error for every `OWNER TO postgres` line.
+Use the same steps for your final project's database.
+
+Neon Free plan: 1 GB per project and 100 compute hours a month. The database
+sleeps after 5 minutes without queries and wakes on the next one, so the first
+page after a break takes a moment longer.
 
 ## Lab A: Deploy on Render
 
@@ -45,11 +99,13 @@ Gunicorn does not run on Windows. That is fine: Render runs it on Linux for you.
    |---|---|
    | Language | Python 3 |
    | Branch | main |
+   | Region | Singapore (same region as Neon) |
    | Build Command | `pip install -r requirements.txt` |
    | Start Command | `gunicorn app:app` |
    | Instance Type | Free |
 
-5. Under **Environment**, add `SECRET_KEY`. Generate a value with:
+5. Under **Environment**, add `DATABASE_URL` (the Neon connection string) and
+   `SECRET_KEY`. Generate a `SECRET_KEY` value with:
 
    ```bash
    python -c "import secrets; print(secrets.token_hex(32))"
@@ -69,71 +125,45 @@ Test the image first (needs Docker Desktop or Docker in WSL/Linux):
 
 ```bash
 docker build -t myflaskapp .
-docker run -p 8000:8000 myflaskapp      # → http://localhost:8000
+docker run -p 8000:8000 --env-file .env myflaskapp      # → http://localhost:8000
 ```
+
+Inside the container, `localhost` is the container itself. Use the Neon
+connection string in `.env`, or `host.docker.internal` instead of `localhost`
+to reach the PostgreSQL on your computer.
 
 On Render, create another **New → Web Service** from the same repository, choose
-Language **Docker** and Instance Type **Free**. Render builds the image from the
-`Dockerfile` and runs its `CMD`, which listens on Render's `PORT`.
+Language **Docker** and Instance Type **Free**, and add the same two environment
+variables. Render builds the image from the `Dockerfile` and runs its `CMD`,
+which listens on Render's `PORT`.
 
-## Lab C: Deploy on PythonAnywhere
+## Part 2: PostgreSQL on your own Ubuntu server
 
-1. Sign up for a free **Beginner** account at [pythonanywhere.com](https://www.pythonanywhere.com).
-2. Open a **Bash** console:
-
-   ```bash
-   git clone <your-repo-url>
-   python3.12 -m venv ~/venv
-   source ~/venv/bin/activate
-   pip install -r myflaskapp/requirements.txt
-   ```
-
-3. Open the **Web** tab → Add a new web app → **Manual configuration** → Python 3.12.
-4. Set **Source code** to `/home/<user>/myflaskapp` and **Virtualenv** to `/home/<user>/venv`.
-5. Open the WSGI file linked on the Web tab, replace its content with:
-
-   ```python
-   import sys
-   sys.path.insert(0, "/home/<user>/myflaskapp")
-   from app import app as application
-   ```
-
-6. Click **Reload** and open `https://<user>.pythonanywhere.com`.
-
-Free web apps expire after one month unless you extend them on the Web tab.
-
-## Database: Neon Postgres
-
-Render's free instances have no persistent disk, so a SQLite file disappears on
-every redeploy, restart or sleep. The `database` branch shows the fix:
+Install PostgreSQL next to Nginx and Gunicorn, then load the backup from Step 3:
 
 ```bash
-git switch database
+sudo apt install postgresql
+sudo -u postgres createuser --pwprompt hotel
+sudo -u postgres createdb -O hotel hotel
+psql -d "postgresql://hotel:<password>@localhost/hotel" -f hotel.sql
 ```
 
-1. Sign up at [neon.com](https://neon.com) and create a project.
-2. Copy the connection string (`postgresql://…`).
-3. On Render, add it under **Environment** as `DATABASE_URL`.
-4. Deploy the `database` branch and open `/guestbook`.
+Create `.env` next to `app.py` on the server with
+`DATABASE_URL=postgresql://hotel:<password>@localhost/hotel`, then run
+`chmod 600 .env`. Gunicorn under systemd reads it through `load_dotenv()`.
 
-Without `DATABASE_URL` the app uses a local SQLite file (`instance/local.db`),
-so it still runs on your computer.
+- PostgreSQL listens on `localhost` only. Keep it that way and keep port 5432 closed in the firewall.
+- To manage it from pgAdmin on your computer, use the **SSH Tunnel** tab instead of opening the port.
+- Back up regularly with `pg_dump -d hotel -f backup.sql`.
+- If the server's PostgreSQL is older than the pgAdmin that made the backup, a few
+  `SET` lines such as `transaction_timeout` print errors; the data still loads.
 
-## Common errors
+## Other free PostgreSQL choices
 
-| What you see | Likely cause | Fix |
+| Service | Free plan | Fits this lab? |
 |---|---|---|
-| `No module named 'flask'` or `gunicorn: command not found` in the build log | Package missing from `requirements.txt` | `pip freeze > requirements.txt`, then push again |
-| `No open ports detected` | App listens on 127.0.0.1 or a fixed port | Start with `gunicorn app:app` |
-| 500 Internal Server Error | Missing environment variable or a code error | Read **Logs**; add the variable under **Environment** |
-| `TemplateNotFound` | Folder or file name differs in upper/lower case | Linux paths are case sensitive: use `templates/` |
-| Data gone after a redeploy | SQLite file on the free instance's disk | Store data in Neon Postgres |
-| First visit takes about a minute | Free instance was asleep | Expected on the free plan |
+| Render Postgres | 1 GB; deleted 30 days after creation (14-day grace period); one per account; no backups | Short demos only |
+| Supabase | 500 MB; 2 projects; paused after 1 week without activity | Yes, as an alternative to Neon |
+| PythonAnywhere | Free accounts cannot connect to outside databases; its own PostgreSQL is a paid add-on | No |
 
-## What to submit
-
-1. Public URL of your running app (Render or PythonAnywhere)
-2. GitHub repository link with `app.py`, `requirements.txt` and `.gitignore`
-3. Screenshot of the dashboard with the latest deploy marked **Live**
-4. A README section with the platform, build and start commands, and the names
-   of your environment variables (never their values)
+Free plans change often. These were checked in December 2026.
